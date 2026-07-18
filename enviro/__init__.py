@@ -105,24 +105,21 @@ config_defaults.add_missing_config_settings()
 # read the state of vbus to know if we were woken up by USB
 vbus_present = Pin("WL_GPIO2", Pin.IN).value()
 
-# read battery voltage - adc29 shares the spi bus with the wifi chip so we
-# have to park the radio by holding its chip select high while we sample.
-# this is only safe here, at import time, because no wifi has been brought
-# up yet this boot - sync_clock_from_ntp() and upload_readings() both leave
-# the radio on, so doing this any later risks cutting cs mid-transaction.
+# read battery voltage. gpio29 is the vsys sense input and the cyw43's spi
+# clock both, and the wifi chip is already up by this point - reading
+# vbus_present above goes through it - so parking chip select isn't enough on
+# its own. ADC(29) reads ~0 while the pin is still the driver's, so take it
+# for the adc explicitly; reconnect_wifi() cycles the interface to hand it
+# back. that means this has to happen before we connect to anything, since
+# sync_clock_from_ntp() and upload_readings() both leave the radio connected.
 #
 # skipped on usb power: vsys then comes from the host rather than a cell so
 # the number means nothing, and usb is also the case where the board isn't
-# power cycled between runs (thonny), leaving the wifi chip active from a
-# previous run - which is what made this unreliable before.
+# power cycled between runs (thonny), which is what made this flaky before.
 battery_voltage = 0.0
 if not vbus_present:
   old_state = Pin(WIFI_CS_PIN).value()
   Pin(WIFI_CS_PIN, Pin.OUT, value=True)
-  # gpio29 is the wifi chip's spi clock as well as the vsys sense input, and
-  # the cyw43 driver has already claimed it by now - reading vbus_present
-  # above goes through that same chip. ADC(29) alone reads ~0 while the pin
-  # is still under the driver, so hand it back to the adc explicitly.
   Pin(29, Pin.IN, None)
   sample_count = 10
   for i in range(0, sample_count):
@@ -451,7 +448,6 @@ def save_reading(readings):
     with open(readings_filename, "r") as f:
       existing_headings = f.readline().strip()
     if existing_headings != headings:
-      archive_filename = readings_filename
       for i in range(1, 100):
         archive_filename = f"readings/{date_string}-{i}.csv"
         if not helpers.file_exists(archive_filename):
