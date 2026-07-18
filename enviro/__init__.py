@@ -526,7 +526,11 @@ def upload_readings():
         return False
 
       except KeyError:
-        logging.error(f"  ! skipping '{cache_file[0]}' as it is missing data. It was likely created by an older version of the enviro firmware")
+        # nothing will ever be able to parse this file, so discard it rather
+        # than re-reading and re-skipping it on every upload until the disk
+        # fills up and low_disk_space() halts the board
+        logging.error(f"  ! discarding '{cache_file[0]}' as it is missing data. It was likely created by an older version of the enviro firmware")
+        os.remove(f"uploads/{cache_file[0]}")
         
   except ImportError:
     logging.error(f"! cannot find destination {destination}")
