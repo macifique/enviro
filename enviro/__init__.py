@@ -105,23 +105,28 @@ config_defaults.add_missing_config_settings()
 # read the state of vbus to know if we were woken up by USB
 vbus_present = Pin("WL_GPIO2", Pin.IN).value()
 
-#BUG Temporarily disabling battery reading, as it seems to cause issues when connected to Thonny
-"""
-# read battery voltage - we have to toggle the wifi chip select
-# pin to take the reading - this is probably not ideal but doesn't
-# seem to cause issues. there is no obvious way to shut down the
-# wifi for a while properly to do this (wlan.disonnect() and
-# wlan.active(False) both seem to mess things up big style..)
-old_state = Pin(WIFI_CS_PIN).value()
-Pin(WIFI_CS_PIN, Pin.OUT, value=True)
-sample_count = 10
-battery_voltage = 0
-for i in range(0, sample_count):
-  battery_voltage += (ADC(29).read_u16() * 3.3 / 65535) * 3
-battery_voltage /= sample_count
-battery_voltage = round(battery_voltage, 3)
-Pin(WIFI_CS_PIN).value(old_state)
-"""
+# read battery voltage. gpio29 is the vsys sense input and the cyw43's spi
+# clock both, and the wifi chip is already up by this point - reading
+# vbus_present above goes through it - so parking chip select isn't enough on
+# its own. ADC(29) reads ~0 while the pin is still the driver's, so take it
+# for the adc explicitly; reconnect_wifi() cycles the interface to hand it
+# back. that means this has to happen before we connect to anything, since
+# sync_clock_from_ntp() and upload_readings() both leave the radio connected.
+#
+# skipped on usb power: vsys then comes from the host rather than a cell so
+# the number means nothing, and usb is also the case where the board isn't
+# power cycled between runs (thonny), which is what made this flaky before.
+battery_voltage = 0.0
+if not vbus_present:
+  old_state = Pin(WIFI_CS_PIN).value()
+  Pin(WIFI_CS_PIN, Pin.OUT, value=True)
+  Pin(29, Pin.IN, None)
+  sample_count = 10
+  for i in range(0, sample_count):
+    battery_voltage += (ADC(29).read_u16() * 3.3 / 65535) * 3
+  battery_voltage /= sample_count
+  battery_voltage = round(battery_voltage, 3)
+  Pin(WIFI_CS_PIN).value(old_state)
 
 # set up the button, external trigger, and rtc alarm pins
 rtc_alarm_pin = Pin(RTC_ALARM_PIN, Pin.IN, Pin.PULL_DOWN)
@@ -206,6 +211,13 @@ def reconnect_wifi(ssid, password, country, hostname=None):
       if status < 0:
         raise Exception(status_names[status])
     return False
+
+  # the battery voltage read at import hands gpio29 over to the adc, but it
+  # doubles as the cyw43 spi clock - left that way the chip still joins the
+  # network but never completes dhcp (link status stays at NOIP). cycling the
+  # interface hands the pin back. only costs us anything on the boots that
+  # actually bring wifi up, which are the expensive ones regardless.
+  wlan.active(False)
 
   wlan.active(True)
   # Disable power saving mode if on USB power
@@ -412,7 +424,7 @@ def get_sensor_readings():
 
 
   readings = get_board().get_sensor_readings(seconds_since_last, vbus_present)
-  # readings["voltage"] = 0.0 # battery_voltage #Temporarily removed until issue is fixed
+  readings["voltage"] = battery_voltage
 
   # write out the last time log
   with open("last_time.txt", "w") as timefile:
@@ -424,12 +436,30 @@ def get_sensor_readings():
 def save_reading(readings):
   # open todays reading file and save readings
   helpers.mkdir_safe("readings")
-  readings_filename = f"readings/{helpers.date_string()}.csv"
+  date_string = helpers.date_string()
+  readings_filename = f"readings/{date_string}.csv"
+  headings = "timestamp," + ",".join(readings.keys())
+
+  # a firmware upgrade can add or remove a sensor value part way through the
+  # day, which would leave us appending rows that no longer line up with the
+  # headings already at the top of todays file. move the old file aside and
+  # start a fresh one rather than writing out something that won't parse.
+  if helpers.file_exists(readings_filename):
+    with open(readings_filename, "r") as f:
+      existing_headings = f.readline().strip()
+    if existing_headings != headings:
+      for i in range(1, 100):
+        archive_filename = f"readings/{date_string}-{i}.csv"
+        if not helpers.file_exists(archive_filename):
+          break
+      os.rename(readings_filename, archive_filename)
+      logging.info(f"  - readings changed, earlier data kept as {archive_filename}")
+
   new_file = not helpers.file_exists(readings_filename)
   with open(readings_filename, "a") as f:
     if new_file:
       # new readings file so write out column headings first
-      f.write("timestamp," + ",".join(readings.keys()) + "\r\n")
+      f.write(headings + "\r\n")
 
     # write sensor data
     row = [helpers.datetime_string()]
