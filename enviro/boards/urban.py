@@ -57,14 +57,23 @@ def get_sensor_readings(seconds_since_last, is_usb_power):
 
   logging.debug("  - taking microphone reading")
   start = time.ticks_ms()
-  min_value = 1.65
-  max_value = 1.65
+  # seed from the signal itself rather than an assumed 1.65v bias - if the
+  # microphone is unpowered or its bias has collapsed a hardcoded seed turns
+  # "no signal" into a large plausible looking reading instead of near zero
+  min_value = None
+  max_value = None
   while time.ticks_diff(time.ticks_ms(), start) < MIC_SAMPLE_TIME_MS:
     value = (noise_adc.read_u16() * 3.3) / 65535
-    min_value = min(min_value, value)
-    max_value = max(max_value, value)
-  
+    if min_value is None or value < min_value:
+      min_value = value
+    if max_value is None or value > max_value:
+      max_value = value
+
   noise_vpp = max_value - min_value
+
+  # bias should sit near 1.65v - a long way off means the microphone lost its
+  # supply, which otherwise looks identical to a valid reading
+  logging.debug(f"  - mic bias {round((min_value + max_value) / 2, 3)}v, vpp {round(noise_vpp, 3)}v")
 
   from ucollections import OrderedDict
   return OrderedDict({
