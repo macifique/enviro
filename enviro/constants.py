@@ -36,6 +36,10 @@ WARN_LED_OFF = 0
 WARN_LED_ON = 1
 WARN_LED_BLINK = 2
 
+# how long to wait on a network call before giving up and going back to sleep -
+# without this an unreachable endpoint keeps the board awake with the radio on
+UPLOAD_TIMEOUT_SECONDS = 30
+
 # upload status
 UPLOAD_SUCCESS = 0
 UPLOAD_FAILED = 1

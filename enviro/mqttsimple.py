@@ -62,10 +62,11 @@ class MQTTClient:
         self.lw_qos = qos
         self.lw_retain = retain
 
-    def connect(self, clean_session=True):
-    #def connect(self, clean_session=True, timeout=30): # TODO this was added to 0.0.8
+    def connect(self, clean_session=True, timeout=30):
         self.sock = socket.socket()
-        #self.sock.settimeout(timeout) # TODO this was added to 0.0.8
+        # without a timeout an unreachable broker blocks here forever, which
+        # keeps the board awake with the radio on until the battery is flat
+        self.sock.settimeout(timeout)
         addr = socket.getaddrinfo(self.server, self.port)[0][-1]
         self.sock.connect(addr)
         if self.ssl:

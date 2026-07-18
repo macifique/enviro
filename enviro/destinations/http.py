@@ -1,5 +1,5 @@
 from enviro import logging
-from enviro.constants import UPLOAD_SUCCESS, UPLOAD_FAILED
+from enviro.constants import UPLOAD_SUCCESS, UPLOAD_FAILED, UPLOAD_TIMEOUT_SECONDS
 import urequests
 import config
 
@@ -15,7 +15,7 @@ def upload_reading(reading):
 
   try:
     # post reading data to http endpoint
-    result = urequests.post(url, auth=auth, json=reading)
+    result = urequests.post(url, auth=auth, json=reading, timeout=UPLOAD_TIMEOUT_SECONDS)
     result.close()
 
     if result.status_code in [200, 201, 202]:
