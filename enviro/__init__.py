@@ -119,6 +119,11 @@ battery_voltage = 0.0
 if not vbus_present:
   old_state = Pin(WIFI_CS_PIN).value()
   Pin(WIFI_CS_PIN, Pin.OUT, value=True)
+  # gpio29 is the wifi chip's spi clock as well as the vsys sense input, and
+  # the cyw43 driver has already claimed it by now - reading vbus_present
+  # above goes through that same chip. ADC(29) alone reads ~0 while the pin
+  # is still under the driver, so hand it back to the adc explicitly.
+  Pin(29, Pin.IN, None)
   sample_count = 10
   for i in range(0, sample_count):
     battery_voltage += (ADC(29).read_u16() * 3.3 / 65535) * 3
@@ -209,6 +214,13 @@ def reconnect_wifi(ssid, password, country, hostname=None):
       if status < 0:
         raise Exception(status_names[status])
     return False
+
+  # the battery voltage read at import hands gpio29 over to the adc, but it
+  # doubles as the cyw43 spi clock - left that way the chip still joins the
+  # network but never completes dhcp (link status stays at NOIP). cycling the
+  # interface hands the pin back. only costs us anything on the boots that
+  # actually bring wifi up, which are the expensive ones regardless.
+  wlan.active(False)
 
   wlan.active(True)
   # Disable power saving mode if on USB power
