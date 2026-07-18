@@ -14,14 +14,16 @@ echo "Copying Enviro firmware files to ${DEVICE}"
 function create_directory {
   echo -n "> creating directory $1"
 
-  RESULT=$(mpremote connect ${DEVICE} mkdir $1)
+  # capture stderr too - mpremote reports mkdir failures there
+  RESULT=$(mpremote connect ${DEVICE} mkdir $1 2>&1)
   ERROR=$?
 
 
   if [ $ERROR -eq 0 ] ; then
     echo " .. done!"
   else
-    if [[ "$RESULT" == *"EEXIST"* ]] ; then
+    # newer mpremote reports "File exists" rather than "EEXIST"
+    if [[ "$RESULT" == *"EEXIST"* || "$RESULT" == *"File exists"* ]] ; then
       echo " .. already exists, skipping."
     else
       echo " .. failed!"
