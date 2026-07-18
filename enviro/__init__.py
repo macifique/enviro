@@ -231,7 +231,10 @@ def reconnect_wifi(ssid, password, country, hostname=None):
   logging.info(f"> Connecting to SSID {ssid} (password: {password})...")
   wlan.connect(ssid, password)
   try:
-    wait_status(CYW43_LINK_UP)
+    # wait_status returns False on timeout - treating that as success would
+    # leave us "connected" to nothing and blocking in socket calls later
+    if not wait_status(CYW43_LINK_UP):
+      raise Exception("timed out waiting for a connection")
   except Exception as x:
     raise Exception(f"Failed to connect to SSID {ssid} (password: {password}): {x}")
   logging.info("> Connected successfully!")
@@ -462,10 +465,21 @@ def cached_upload_count():
 def is_upload_needed():
   return cached_upload_count() >= config.upload_frequency
 
+# shut down the wifi chip so it isn't left powered up and retrying
+def disconnect_wifi():
+  import network
+  logging.info("> disconnecting wireless")
+  wlan = network.WLAN(network.STA_IF)
+  wlan.active(True)
+  wlan.disconnect()
+  wlan.active(False)
+
 # upload cached readings to the configured destination
 def upload_readings():
   if not connect_to_wifi():
     logging.error(f"  - cannot upload readings, wifi connection failed")
+    # a failed connect still leaves the wifi chip powered up and retrying
+    disconnect_wifi()
     return False
 
   destination = config.destination
@@ -519,13 +533,7 @@ def upload_readings():
     return False
 
   finally:
-    # Disconnect wifi
-    import network
-    logging.info("> Disconnecting wireless after upload")
-    wlan = network.WLAN(network.STA_IF)
-    wlan.active(True)
-    wlan.disconnect()
-    wlan.active(False)
+    disconnect_wifi()
 
   return True
 

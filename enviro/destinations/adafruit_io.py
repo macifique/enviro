@@ -28,7 +28,7 @@ def upload_reading(reading):
   url = f"http://io.adafruit.com/api/v2/{username}/groups/enviro/data"
 
   try:
-    result = urequests.post(url, json=payload, headers=headers)
+    result = urequests.post(url, json=payload, headers=headers, timeout=UPLOAD_TIMEOUT_SECONDS)
 
     error_message = ""    
     try:
