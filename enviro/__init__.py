@@ -228,7 +228,7 @@ def reconnect_wifi(ssid, password, country, hostname=None):
   logging.info("> Ready for connection!")
 
   # Connect to our AP
-  logging.info(f"> Connecting to SSID {ssid} (password: {password})...")
+  logging.info(f"> Connecting to SSID {ssid}...")
   wlan.connect(ssid, password)
   try:
     # wait_status returns False on timeout - treating that as success would
@@ -236,7 +236,7 @@ def reconnect_wifi(ssid, password, country, hostname=None):
     if not wait_status(CYW43_LINK_UP):
       raise Exception("timed out waiting for a connection")
   except Exception as x:
-    raise Exception(f"Failed to connect to SSID {ssid} (password: {password}): {x}")
+    raise Exception(f"Failed to connect to SSID {ssid}: {x}")
   logging.info("> Connected successfully!")
 
   ip, subnet, gateway, dns = wlan.ifconfig()
